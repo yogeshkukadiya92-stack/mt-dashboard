@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lead Management Dashboard</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- SheetJS (xlsx) for Excel Import/Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+    <!-- Custom Styles -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6; /* Light gray background */
+        }
+        .stat-card {
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        /* Loader Style */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Toast Notification Style */
+        .toast {
+            animation: fadeIn 0.5s, fadeOut 0.5s 4.5s;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateX(100%); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes fadeOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(100%); } }
+        
+        .collapsible-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease-in-out;
+        }
+        .collapsible-content.expanded {
+            max-height: 2000px; /* Adjust as needed */
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        <header class="mb-6 flex justify-between items-center">
+            <div>
+                <h1 class="text-3xl font-bold text-gray-800">Lead Management Dashboard</h1>
+                <p class="text-sm text-gray-500" id="user-id-display">User ID: Loading...</p>
+            </div>
+            <button id="settings-btn" class="text-gray-500 hover:text-blue-600 p-2 rounded-full">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+            </button>
+        </header>
+
+        <!-- Stats Summary -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="stat-card bg-blue-500 text-white p-6 rounded-lg shadow-md cursor-pointer" data-filter="all">
+                <h3 class="text-lg font-semibold">Total Leads</h3>
+                <p id="total-leads" class="text-4xl font-bold mt-2">0</p>
+            </div>
+            <div class="stat-card bg-green-500 text-white p-6 rounded-lg shadow-md cursor-pointer" data-filter="w1">
+                <h3 id="w1-name-header" class="text-lg font-semibold">Workshop 1 Joined</h3>
+                <p id="workshop1-joined" class="text-4xl font-bold mt-2">0</p>
+            </div>
+            <div class="stat-card bg-yellow-500 text-white p-6 rounded-lg shadow-md cursor-pointer" data-filter="w2">
+                <h3 id="w2-name-header" class="text-lg font-semibold">Workshop 2 Joined</h3>
+                <p id="workshop2-joined" class="text-4xl font-bold mt-2">0</p>
+            </div>
+            <div class="stat-card bg-red-500 text-white p-6 rounded-lg shadow-md cursor-pointer" data-filter="w3">
+                <h3 id="w3-name-header" class="text-lg font-semibold">Workshop 3 Joined</h3>
+                <p id="workshop3-joined" class="text-4xl font-bold mt-2">0</p>
+            </div>
+        </div>
+
+        <!-- Collapsible Sections -->
+        <div class="space-y-4">
+            <!-- Conversion Rates -->
+            <div class="bg-white rounded-lg shadow-md">
+                <div class="p-4 border-b flex justify-between items-center cursor-pointer collapsible-header">
+                    <h2 class="text-xl font-semibold text-gray-700">Conversion Rates</h2>
+                    <button class="toggle-btn p-1"><svg class="w-6 h-6 transform transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></button>
+                </div>
+                <div class="collapsible-content">
+                    <div class="p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+                        <div class="bg-gray-50 p-4 rounded-lg text-center"><h4 class="text-sm font-semibold text-gray-500" id="conv-title-1">Lead to W1</h4><p id="conv-lead-w1" class="text-3xl font-bold text-indigo-600 mt-2">0%</p></div>
+                        <div class="bg-gray-50 p-4 rounded-lg text-center"><h4 class="text-sm font-semibold text-gray-500" id="conv-title-2">W1 to W2</h4><p id="conv-w1-w2" class="text-3xl font-bold text-indigo-600 mt-2">0%</p></div>
+                        <div class="bg-gray-50 p-4 rounded-lg text-center"><h4 class="text-sm font-semibold text-gray-500" id="conv-title-3">W2 to W3</h4><p id="conv-w2-w3" class="text-3xl font-bold text-indigo-600 mt-2">0%</p></div>
+                        <div class="bg-gray-50 p-4 rounded-lg text-center"><h4 class="text-sm font-semibold text-gray-500" id="conv-title-4">Lead to W3</h4><p id="conv-lead-w3" class="text-3xl font-bold text-indigo-600 mt-2">0%</p></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Add New Lead -->
+            <div class="bg-white rounded-lg shadow-md">
+                <div class="p-4 border-b flex justify-between items-center cursor-pointer collapsible-header">
+                    <h2 class="text-xl font-semibold text-gray-700">Add New Lead</h2>
+                    <button class="toggle-btn p-1"><svg class="w-6 h-6 transform transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></button>
+                </div>
+                <div class="collapsible-content">
+                    <form id="add-lead-form" class="p-6 grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
+                        <input type="text" id="name" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Name" required>
+                        <input type="email" id="email" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Email">
+                        <input type="tel" id="phone" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Phone Number" required>
+                        <div class="w-full"><select id="source" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" required></select><input type="text" id="other-source" class="w-full p-2 border border-gray-300 rounded-md mt-2 hidden" placeholder="Enter other source"></div>
+                        <input type="text" id="sales-person" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Sales Person" required>
+                        <button type="submit" class="w-full bg-blue-600 text-white p-2 rounded-md hover:bg-blue-700 transition duration-200 font-semibold">Add Lead</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Controls & Leads Table -->
+            <div class="bg-white rounded-lg shadow-md">
+                <div class="p-4 border-b flex justify-between items-center cursor-pointer collapsible-header">
+                    <h2 class="text-xl font-semibold text-gray-700">Leads Data & Controls</h2>
+                    <button class="toggle-btn p-1"><svg class="w-6 h-6 transform transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></button>
+                </div>
+                <div class="collapsible-content">
+                    <div class="p-6">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center mb-4">
+                            <input type="text" id="search-input" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Search by name, email, or phone...">
+                            <select id="sales-person-filter" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"><option value="">All Sales People</option></select>
+                            <div class="flex flex-wrap gap-2 justify-start md:justify-end">
+                                <button id="import-g-sheet-btn" class="bg-green-500 text-white px-3 py-2 rounded-md hover:bg-green-600 transition text-xs font-semibold">Import Google Sheet</button>
+                                <button id="import-btn" class="bg-teal-500 text-white px-3 py-2 rounded-md hover:bg-teal-600 transition text-xs font-semibold">Import Excel</button>
+                                <button id="export-btn" class="bg-green-600 text-white px-3 py-2 rounded-md hover:bg-green-700 transition text-xs font-semibold">Export Excel</button>
+                                <input type="file" id="file-input" accept=".xlsx, .xls, .csv" class="hidden">
+                            </div>
+                        </div>
+                        <div id="bulk-action-bar" class="hidden bg-gray-700 text-white p-3 rounded-lg shadow-md mb-4 flex items-center justify-between">
+                            <div><span id="selected-count">0</span> leads selected</div>
+                            <div class="flex items-center gap-2">
+                                <select id="bulk-action-select" class="bg-gray-800 border border-gray-600 rounded-md p-2 text-sm"><option value="">Select Action...</option><option value="moveToW1">Move to Workshop 1</option><option value="moveToW2">Move to Workshop 2</option><option value="moveToW3">Move to Workshop 3</option></select>
+                                <button id="bulk-apply-btn" class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-md text-sm font-semibold">Apply</button>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left">
+                                <thead class="bg-gray-100">
+                                    <tr>
+                                        <th class="p-4"><input type="checkbox" id="select-all-checkbox"></th>
+                                        <th class="p-4 font-semibold text-gray-600">Name</th>
+                                        <th class="p-4 font-semibold text-gray-600">Contact</th>
+                                        <th class="p-4 font-semibold text-gray-600">Sales Person</th>
+                                        <th class="p-4 font-semibold text-gray-600">Lead Date</th>
+                                        <th id="w1-table-header" class="p-4 font-semibold text-gray-600 text-center">W1</th>
+                                        <th id="w2-table-header" class="p-4 font-semibold text-gray-600 text-center">W2</th>
+                                        <th id="w3-table-header" class="p-4 font-semibold text-gray-600 text-center">W3</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="leads-table-body">
+                                    <tr><td colspan="8"><div class="loader"></div><p class="text-center text-gray-500 pb-4">Loading leads...</p></td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- UI Elements: Modals and Toast Container -->
+    <div id="g-sheet-modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-md transform transition-all">
+            <h2 class="text-xl font-bold mb-4">Import from Google Sheet</h2>
+            <div id="g-auth-section">
+                <p class="mb-4">Please sign in with your Google account to access your sheets.</p>
+                <button id="g-auth-btn" class="w-full bg-blue-600 text-white p-2 rounded-md hover:bg-blue-700">Sign in with Google</button>
+            </div>
+            <div id="g-sheet-section" class="hidden space-y-4">
+                <div><label for="g-sheet-url" class="block text-sm font-medium text-gray-700">Google Sheet URL or ID</label><input type="text" id="g-sheet-url" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="e.g., 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"></div>
+                <div><label for="g-sheet-range" class="block text-sm font-medium text-gray-700">Sheet Name & Range (optional)</label><input type="text" id="g-sheet-range" class="mt-1 w-full p-2 border border-gray-300 rounded-md" placeholder="e.g., Sheet1!A1:G"></div>
+                <div class="flex justify-end gap-4 mt-6"><button id="g-sheet-cancel" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-md hover:bg-gray-400">Cancel</button><button id="g-sheet-fetch" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700">Fetch Data</button></div>
+            </div>
+        </div>
+    </div>
+    <div id="settings-modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-md transform transition-all">
+            <h2 class="text-xl font-bold mb-4">Rename Workshops</h2>
+            <div class="space-y-4">
+                <div><label for="w1-rename-input" class="block text-sm font-medium text-gray-700">Workshop 1 Name</label><input type="text" id="w1-rename-input" class="mt-1 w-full p-2 border border-gray-300 rounded-md"></div>
+                <div><label for="w2-rename-input" class="block text-sm font-medium text-gray-700">Workshop 2 Name</label><input type="text" id="w2-rename-input" class="mt-1 w-full p-2 border border-gray-300 rounded-md"></div>
+                <div><label for="w3-rename-input" class="block text-sm font-medium text-gray-700">Workshop 3 Name</label><input type="text" id="w3-rename-input" class="mt-1 w-full p-2 border border-gray-300 rounded-md"></div>
+            </div>
+            <div class="flex justify-end gap-4 mt-6"><button id="settings-cancel" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-md hover:bg-gray-400">Cancel</button><button id="settings-save" class="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700">Save Names</button></div>
+        </div>
+    </div>
+    <div id="confirmation-modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center hidden z-50">
+        <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-sm transform transition-all">
+            <p id="modal-message" class="text-lg mb-4">Are you sure?</p>
+            <div class="flex justify-end gap-4"><button id="modal-cancel" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-md hover:bg-gray-400">Cancel</button><button id="modal-confirm" class="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700">Confirm</button></div>
+        </div>
+    </div>
+    <div id="toast-container" class="fixed top-5 right-5 z-50 space-y-2"></div>
+
+    <!-- Google API Scripts -->
+    <script src="https://apis.google.com/js/api.js"></script>
+    <script src="https://accounts.google.com/gsi/client"></script>
+
+    <!-- Firebase SDK Scripts -->
+    <script type="module">
+        // Firebase v9+ modular SDK imports
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc, updateDoc, query, orderBy, where, getDocs, writeBatch, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // --- Firebase Configuration ---
+        const firebaseConfig = {
+            apiKey: "YOUR_API_KEY",
+            authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+            projectId: "YOUR_PROJECT_ID",
+            storageBucket: "YOUR_PROJECT_ID.appspot.com",
+            messagingSenderId: "YOUR_SENDER_ID",
+            appId: "YOUR_APP_ID"
+        };
+        
+        // --- Application Variables ---
+        let db, auth, userId, leadsCollectionRef, settingsDocRef;
+        let allLeadsCache = [];
+        let workshopNames = ['Workshop 1', 'Workshop 2', 'Workshop 3'];
+        let selectedLeads = new Set();
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        // --- DOM Elements ---
+        const addLeadForm = document.getElementById('add-lead-form');
+        const leadsTableBody = document.getElementById('leads-table-body');
+        const searchInput = document.getElementById('search-input');
+        const salesPersonFilter = document.getElementById('sales-person-filter');
+        const sourceSelect = document.getElementById('source');
+        const otherSourceInput = document.getElementById('other-source');
+        const importBtn = document.getElementById('import-btn');
+        const exportBtn = document.getElementById('export-btn');
+        const fileInput = document.getElementById('file-input');
+        const settingsBtn = document.getElementById('settings-btn');
+        const settingsModal = document.getElementById('settings-modal');
+        const settingsSaveBtn = document.getElementById('settings-save');
+        const settingsCancelBtn = document.getElementById('settings-cancel');
+        const selectAllCheckbox = document.getElementById('select-all-checkbox');
+        const bulkActionBar = document.getElementById('bulk-action-bar');
+        const selectedCountSpan = document.getElementById('selected-count');
+        const bulkActionSelect = document.getElementById('bulk-action-select');
+        const bulkApplyBtn = document.getElementById('bulk-apply-btn');
+        const importGSheetBtn = document.getElementById('import-g-sheet-btn');
+        const gSheetModal = document.getElementById('g-sheet-modal');
+        const gAuthBtn = document.getElementById('g-auth-btn');
+        const gSheetCancelBtn = document.getElementById('g-sheet-cancel');
+        const gSheetFetchBtn = document.getElementById('g-sheet-fetch');
+        const gAuthSection = document.getElementById('g-auth-section');
+        const gSheetSection = document.getElementById('g-sheet-section');
+
+        // --- Main Function ---
+        async function main() {
+            const config = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : firebaseConfig;
+            try {
+                 const app = initializeApp(config);
+                 db = getFirestore(app);
+                 auth = getAuth(app);
+                 await authenticateUser();
+                 setupListeners();
+                 initializeGoogleClients(); // Initialize Google APIs
+            } catch (e) {
+                console.error("Error initializing Firebase:", e);
+                leadsTableBody.innerHTML = `<tr><td colspan="8" class="text-center p-4 text-red-500">Could not load the dashboard. Please ensure the Firebase configuration is correct.</td></tr>`;
+            }
+        }
+
+        async function authenticateUser() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                userId = auth.currentUser.uid;
+                document.getElementById('user-id-display').textContent = `User ID: ${userId}`;
+                leadsCollectionRef = collection(db, `artifacts/${appId}/users/${userId}/leads`);
+                settingsDocRef = doc(db, `artifacts/${appId}/users/${userId}/settings/workshopNames`);
+                listenForLeads();
+                listenForSettings();
+            } catch (error) {
+                console.error("Authentication failed:", error);
+                document.getElementById('user-id-display').textContent = "Authentication failed.";
+            }
+        }
+
+        // --- Event Listeners ---
+        function setupListeners() {
+            addLeadForm.addEventListener('submit', handleAddLead);
+            searchInput.addEventListener('keyup', () => renderTable(filterLeads(allLeadsCache)));
+            salesPersonFilter.addEventListener('change', () => renderTable(filterLeads(allLeadsCache)));
+            sourceSelect.addEventListener('change', () => {
+                otherSourceInput.classList.toggle('hidden', sourceSelect.value !== 'Other');
+            });
+            exportBtn.addEventListener('click', exportToExcel);
+            importBtn.addEventListener('click', () => fileInput.click());
+            fileInput.addEventListener('change', handleFileUpload);
+            settingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+            settingsCancelBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+            settingsSaveBtn.addEventListener('click', saveWorkshopNames);
+            selectAllCheckbox.addEventListener('change', handleSelectAll);
+            leadsTableBody.addEventListener('change', handleSingleCheckbox);
+            bulkApplyBtn.addEventListener('click', handleBulkAction);
+            importGSheetBtn.addEventListener('click', () => gSheetModal.classList.remove('hidden'));
+            gSheetCancelBtn.addEventListener('click', () => gSheetModal.classList.add('hidden'));
+            gAuthBtn.addEventListener('click', handleAuthClick);
+            gSheetFetchBtn.addEventListener('click', fetchSheetData);
+
+            document.querySelectorAll('.stat-card').forEach(card => {
+                card.addEventListener('click', handleStatCardClick);
+            });
+
+            document.body.addEventListener('click', function(event) {
+                const header = event.target.closest('.collapsible-header');
+                if (header) {
+                    const content = header.nextElementSibling;
+                    const icon = header.querySelector('.toggle-btn svg');
+                    content.classList.toggle('expanded');
+                    icon.classList.toggle('rotate-180');
+                }
+            });
+        }
+
+        async function handleAddLead(e) {
+            e.preventDefault();
+            const name = document.getElementById('name').value;
+            const email = document.getElementById('email').value;
+            const phone = document.getElementById('phone').value;
+            let source = sourceSelect.value;
+            if (source === 'Other') {
+                source = otherSourceInput.value.trim();
+                if (!source) {
+                    showToast('Please enter a source.', 'error'); return;
+                }
+            }
+            const salesPerson = document.getElementById('sales-person').value;
+            try {
+                await addDoc(leadsCollectionRef, { name, email, phone, source, salesPerson, leadDate: serverTimestamp(), workshop1_joined: false, workshop2_joined: false, workshop3_joined: false });
+                addLeadForm.reset();
+                otherSourceInput.classList.add('hidden');
+                showToast('Lead added successfully!', 'success');
+            } catch (error) {
+                console.error("Error adding lead: ", error);
+                showToast('Could not add lead. Please try again.', 'error');
+            }
+        }
+
+        // --- Data Fetching and Rendering ---
+        function listenForLeads() {
+            const q = query(leadsCollectionRef, orderBy('leadDate', 'desc'));
+            onSnapshot(q, (snapshot) => {
+                allLeadsCache = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                populateSalesPersonFilter(allLeadsCache);
+                populateSourceOptions(allLeadsCache);
+                renderTable(filterLeads(allLeadsCache));
+                updateStats(allLeadsCache);
+            }, (error) => {
+                console.error("Error fetching data:", error);
+                leadsTableBody.innerHTML = `<tr><td colspan="8" class="text-center p-4 text-red-500">Could not load leads.</td></tr>`;
+            });
+        }
+
+        function listenForSettings() {
+            onSnapshot(settingsDocRef, (doc) => {
+                workshopNames = (doc.exists() && doc.data().names) ? doc.data().names : ['Workshop 1', 'Workshop 2', 'Workshop 3'];
+                updateUIWithWorkshopNames();
+            });
+        }
+        
+        function filterLeads(leads) {
+            const searchTerm = searchInput.value.toLowerCase();
+            const selectedSalesPerson = salesPersonFilter.value;
+            return leads.filter(lead => 
+                (!searchTerm || lead.name.toLowerCase().includes(searchTerm) || (lead.email && lead.email.toLowerCase().includes(searchTerm)) || lead.phone.includes(searchTerm)) &&
+                (!selectedSalesPerson || lead.salesPerson === selectedSalesPerson)
+            );
+        }
+
+        function handleStatCardClick(event) {
+            const filterType = event.currentTarget.dataset.filter;
+            let filteredLeads = [];
+            searchInput.value = '';
+            salesPersonFilter.value = '';
+            switch (filterType) {
+                case 'w1': filteredLeads = allLeadsCache.filter(lead => lead.workshop1_joined); break;
+                case 'w2': filteredLeads = allLeadsCache.filter(lead => lead.workshop2_joined); break;
+                case 'w3': filteredLeads = allLeadsCache.filter(lead => lead.workshop3_joined); break;
+                default: filteredLeads = allLeadsCache; break;
+            }
+            renderTable(filteredLeads);
+        }
+
+        function renderTable(leads) {
+            if (!leads.length && allLeadsCache.length === 0) {
+                leadsTableBody.innerHTML = `<tr><td colspan="8" class="text-center p-8 text-gray-500">No leads have been added yet.</td></tr>`; return;
+            }
+            if (!leads.length) {
+                leadsTableBody.innerHTML = `<tr><td colspan="8" class="text-center p-8 text-gray-500">No leads match the current filter or search.</td></tr>`; return;
+            }
+            leadsTableBody.innerHTML = '';
+            leads.forEach(lead => {
+                const row = document.createElement('tr');
+                row.className = 'border-b hover:bg-gray-50';
+                const leadDate = lead.leadDate ? lead.leadDate.toDate().toLocaleDateString('en-US') : 'N/A';
+                const isChecked = selectedLeads.has(lead.id) ? 'checked' : '';
+                row.innerHTML = `
+                    <td class="p-4"><input type="checkbox" class="lead-checkbox" data-id="${lead.id}" ${isChecked}></td>
+                    <td class="p-4 font-medium text-gray-800">${lead.name}</td>
+                    <td class="p-4 text-gray-600"><div class="text-sm">${lead.email || '-'}</div><div class="text-sm font-semibold">${lead.phone}</div></td>
+                    <td class="p-4 text-gray-600 font-medium">${lead.salesPerson || 'N/A'}</td>
+                    <td class="p-4 text-gray-600">${leadDate}</td>
+                    <td class="p-4 text-center">${createWorkshopButton(lead.id, 1, lead.workshop1_joined)}</td>
+                    <td class="p-4 text-center">${createWorkshopButton(lead.id, 2, lead.workshop2_joined)}</td>
+                    <td class="p-4 text-center">${createWorkshopButton(lead.id, 3, lead.workshop3_joined)}</td>
+                `;
+                leadsTableBody.appendChild(row);
+            });
+            updateBulkActionBar();
+        }
+
+        // --- Status and Stats Updates ---
+        function createWorkshopButton(leadId, workshopNum, isJoined) {
+            const btnClass = isJoined ? 'bg-green-500 hover:bg-green-600' : 'bg-gray-300 hover:bg-gray-400';
+            const btnText = isJoined ? 'Joined' : 'Mark';
+            return `<button class="text-white text-xs font-bold py-1 px-3 rounded-full transition ${btnClass}" onclick="window.updateWorkshopStatus('${leadId}', ${workshopNum}, ${!isJoined})">${btnText}</button>`;
+        }
+
+        window.updateWorkshopStatus = async (leadId, workshopNum, newStatus) => {
+            const leadDocRef = doc(db, `artifacts/${appId}/users/${userId}/leads/${leadId}`);
+            const fieldToUpdate = `workshop${workshopNum}_joined`;
+            try {
+                await updateDoc(leadDocRef, { [fieldToUpdate]: newStatus });
+            } catch (error) {
+                console.error("Error updating status: ", error);
+                showToast('Failed to update status.', 'error');
+            }
+        };
+
+        function updateStats(leads) {
+            const totalLeads = leads.length;
+            const workshop1Joined = leads.filter(l => l.workshop1_joined).length;
+            const workshop2Joined = leads.filter(l => l.workshop2_joined).length;
+            const workshop3Joined = leads.filter(l => l.workshop3_joined).length;
+
+            document.getElementById('total-leads').innerText = totalLeads;
+            document.getElementById('workshop1-joined').innerText = workshop1Joined;
+            document.getElementById('workshop2-joined').innerText = workshop2Joined;
+            document.getElementById('workshop3-joined').innerText = workshop3Joined;
+
+            // Calculate and update conversion rates
+            const convLeadToW1 = totalLeads > 0 ? (workshop1Joined / totalLeads) * 100 : 0;
+            const convW1ToW2 = workshop1Joined > 0 ? (workshop2Joined / workshop1Joined) * 100 : 0;
+            const convW2ToW3 = workshop2Joined > 0 ? (workshop3Joined / workshop2Joined) * 100 : 0;
+            const convLeadToW3 = totalLeads > 0 ? (workshop3Joined / totalLeads) * 100 : 0;
+
+            document.getElementById('conv-lead-w1').innerText = `${convLeadToW1.toFixed(1)}%`;
+            document.getElementById('conv-w1-w2').innerText = `${convW1ToW2.toFixed(1)}%`;
+            document.getElementById('conv-w2-w3').innerText = `${convW2ToW3.toFixed(1)}%`;
+            document.getElementById('conv-lead-w3').innerText = `${convLeadToW3.toFixed(1)}%`;
+        }
+        
+        function populateSalesPersonFilter(leads) {
+            const currentSelection = salesPersonFilter.value;
+            const salesPeople = [...new Set(leads.map(lead => lead.salesPerson).filter(Boolean))];
+            salesPersonFilter.innerHTML = '<option value="">All Sales People</option>';
+            salesPeople.sort().forEach(person => {
+                const option = document.createElement('option');
+                option.value = person;
+                option.textContent = person;
+                salesPersonFilter.appendChild(option);
+            });
+            salesPersonFilter.value = currentSelection;
+        }
+        
+        function populateSourceOptions(leads) {
+            const currentSelection = sourceSelect.value;
+            const defaultSources = ['Website', 'Referral', 'Social Media'];
+            const dynamicSources = [...new Set(leads.map(lead => lead.source).filter(Boolean))];
+            const allSources = [...new Set([...defaultSources, ...dynamicSources])];
+            sourceSelect.innerHTML = '<option value="" disabled>Select a Source</option>';
+            allSources.sort().forEach(source => {
+                const option = document.createElement('option');
+                option.value = source;
+                option.textContent = source;
+                sourceSelect.appendChild(option);
+            });
+            sourceSelect.innerHTML += '<option value="Other">Other...</option>';
+            sourceSelect.value = currentSelection;
+        }
+
+        // --- Workshop Rename Functions ---
+        function updateUIWithWorkshopNames() {
+            document.getElementById('w1-name-header').textContent = `${workshopNames[0]} Joined`;
+            document.getElementById('w2-name-header').textContent = `${workshopNames[1]} Joined`;
+            document.getElementById('w3-name-header').textContent = `${workshopNames[2]} Joined`;
+            document.getElementById('w1-table-header').textContent = workshopNames[0];
+            document.getElementById('w2-table-header').textContent = workshopNames[1];
+            document.getElementById('w3-table-header').textContent = workshopNames[2];
+            document.getElementById('w1-rename-input').value = workshopNames[0];
+            document.getElementById('w2-rename-input').value = workshopNames[1];
+            document.getElementById('w3-rename-input').value = workshopNames[2];
+            bulkActionSelect.querySelector('option[value="moveToW1"]').textContent = `Move to ${workshopNames[0]}`;
+            bulkActionSelect.querySelector('option[value="moveToW2"]').textContent = `Move to ${workshopNames[1]}`;
+            bulkActionSelect.querySelector('option[value="moveToW3"]').textContent = `Move to ${workshopNames[2]}`;
+            // Update conversion titles
+            document.getElementById('conv-title-1').textContent = `Lead to ${workshopNames[0]}`;
+            document.getElementById('conv-title-2').textContent = `${workshopNames[0]} to ${workshopNames[1]}`;
+            document.getElementById('conv-title-3').textContent = `${workshopNames[1]} to ${workshopNames[2]}`;
+            document.getElementById('conv-title-4').textContent = `Lead to ${workshopNames[2]}`;
+        }
+
+        async function saveWorkshopNames() {
+            const newNames = [
+                document.getElementById('w1-rename-input').value.trim(),
+                document.getElementById('w2-rename-input').value.trim(),
+                document.getElementById('w3-rename-input').value.trim()
+            ];
+            if (newNames.some(name => name === '')) {
+                showToast('Workshop names cannot be empty.', 'error'); return;
+            }
+            try {
+                await setDoc(settingsDocRef, { names: newNames });
+                showToast('Workshop names updated successfully!', 'success');
+                settingsModal.classList.add('hidden');
+            } catch (error) {
+                console.error("Error saving settings:", error);
+                showToast('Could not save new names.', 'error');
+            }
+        }
+
+        // --- Bulk Action Functions ---
+        function handleSelectAll(event) {
+            const isChecked = event.target.checked;
+            const visibleCheckboxes = leadsTableBody.querySelectorAll('.lead-checkbox');
+            visibleCheckboxes.forEach(checkbox => {
+                checkbox.checked = isChecked;
+                const leadId = checkbox.dataset.id;
+                if (isChecked) { selectedLeads.add(leadId); } else { selectedLeads.delete(leadId); }
+            });
+            updateBulkActionBar();
+        }
+
+        function handleSingleCheckbox(event) {
+            if (!event.target.classList.contains('lead-checkbox')) return;
+            const leadId = event.target.dataset.id;
+            if (event.target.checked) { selectedLeads.add(leadId); } else { selectedLeads.delete(leadId); }
+            updateBulkActionBar();
+        }
+
+        function updateBulkActionBar() {
+            const count = selectedLeads.size;
+            selectedCountSpan.textContent = count;
+            bulkActionBar.classList.toggle('hidden', count === 0);
+            selectAllCheckbox.checked = count > 0 && count === leadsTableBody.querySelectorAll('.lead-checkbox').length;
+        }
+
+        async function handleBulkAction() {
+            const action = bulkActionSelect.value;
+            if (!action || selectedLeads.size === 0) {
+                showToast('Please select an action and at least one lead.', 'info'); return;
+            }
+            const userConfirmed = await showConfirmation(`Are you sure you want to apply this action to ${selectedLeads.size} leads?`);
+            if (!userConfirmed) return;
+
+            const batch = writeBatch(db);
+            let fieldToUpdate;
+            switch (action) {
+                case 'moveToW1': fieldToUpdate = { workshop1_joined: true }; break;
+                case 'moveToW2': fieldToUpdate = { workshop2_joined: true }; break;
+                case 'moveToW3': fieldToUpdate = { workshop3_joined: true }; break;
+                default: return;
+            }
+            selectedLeads.forEach(leadId => {
+                const docRef = doc(db, `artifacts/${appId}/users/${userId}/leads/${leadId}`);
+                batch.update(docRef, fieldToUpdate);
+            });
+            try {
+                await batch.commit();
+                showToast('Bulk action applied successfully!', 'success');
+                selectedLeads.clear();
+                selectAllCheckbox.checked = false;
+                updateBulkActionBar();
+            } catch (error) {
+                console.error("Error applying bulk action:", error);
+                showToast('Failed to apply bulk action.', 'error');
+            }
+        }
+
+        // --- Excel Import/Export Functions ---
+        function exportToExcel() {
+            if (allLeadsCache.length === 0) { showToast("No leads to export.", "info"); return; }
+            const exportData = allLeadsCache.map(lead => ({
+                Name: lead.name, Email: lead.email, Phone: lead.phone, Source: lead.source, 'Sales Person': lead.salesPerson,
+                'Lead Date': lead.leadDate ? lead.leadDate.toDate().toLocaleDateString('en-US') : 'N/A',
+                [`${workshopNames[0]} Joined`]: lead.workshop1_joined, 
+                [`${workshopNames[1]} Joined`]: lead.workshop2_joined, 
+                [`${workshopNames[2]} Joined`]: lead.workshop3_joined
+            }));
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Leads");
+            XLSX.writeFile(wb, "leads_export.xlsx");
+        }
+        
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => processImportedData(e.target.result, 'excel');
+            reader.readAsArrayBuffer(file);
+        }
+
+        async function processImportedData(data, type) {
+            let leadsToImport;
+            try {
+                if (type === 'excel') {
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+                    leadsToImport = XLSX.utils.sheet_to_json(worksheet);
+                } else if (type === 'gsheet') {
+                    const header = data[0];
+                    leadsToImport = data.slice(1).map(row => {
+                        let obj = {};
+                        header.forEach((key, i) => obj[key] = row[i]);
+                        return obj;
+                    });
+                }
+                if (!leadsToImport || !leadsToImport.length) {
+                    showToast("No data found in the source.", "error"); return;
+                }
+                const userConfirmed = await showConfirmation(`You are about to import ${leadsToImport.length} leads. Do you want to continue?`);
+                if (!userConfirmed) { fileInput.value = ''; return; }
+
+                const batch = writeBatch(db);
+                let importedCount = 0;
+                leadsToImport.forEach(lead => {
+                    if (lead.Name && lead.Phone) {
+                        const newLeadRef = doc(collection(db, `artifacts/${appId}/users/${userId}/leads`));
+                        const toBoolean = (value) => typeof value === 'boolean' ? value : String(value).toLowerCase() === 'true' || String(value).toLowerCase() === 'yes';
+                        batch.set(newLeadRef, {
+                            name: lead.Name, email: lead.Email || '', phone: String(lead.Phone), source: lead.Source || 'Import', salesPerson: lead['Sales Person'] || 'Unassigned',
+                            leadDate: serverTimestamp(), 
+                            workshop1_joined: toBoolean(lead[`${workshopNames[0]} Joined`]),
+                            workshop2_joined: toBoolean(lead[`${workshopNames[1]} Joined`]),
+                            workshop3_joined: toBoolean(lead[`${workshopNames[2]} Joined`])
+                        });
+                        importedCount++;
+                    }
+                });
+                await batch.commit();
+                showToast(`${importedCount} out of ${leadsToImport.length} leads were successfully imported.`, 'success');
+            } catch (error) {
+                console.error("Error importing data:", error);
+                showToast("An error occurred during import. Check data format.", "error");
+            } finally {
+                fileInput.value = '';
+                gSheetModal.classList.add('hidden');
+            }
+        }
+        
+        // --- UI Utility Functions (Modal and Toast) ---
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = { success: 'bg-green-500', error: 'bg-red-500', info: 'bg-blue-500' };
+            toast.className = `toast text-white p-4 rounded-lg shadow-lg ${colors[type]}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 5000);
+        }
+        
+        function showConfirmation(message) {
+            const modal = document.getElementById('confirmation-modal');
+            const msgEl = document.getElementById('modal-message');
+            const confirmBtn = document.getElementById('modal-confirm');
+            const cancelBtn = document.getElementById('modal-cancel');
+            msgEl.textContent = message;
+            modal.classList.remove('hidden');
+            return new Promise((resolve) => {
+                confirmBtn.onclick = () => { modal.classList.add('hidden'); resolve(true); };
+                cancelBtn.onclick = () => { modal.classList.add('hidden'); resolve(false); };
+            });
+        }
+        
+        // --- Google Sheets API Integration ---
+        const G_API_KEY = 'YOUR_GOOGLE_API_KEY';
+        const G_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
+        const G_SCOPES = 'https://www.googleapis.com/auth/spreadsheets.readonly';
+        
+        let gapiInited = false;
+        let gisInited = false;
+        let tokenClient;
+
+        function initializeGoogleClients() {
+            window.gapiLoaded = () => gapi.load('client', () => gapiInited = true);
+            window.gisLoaded = () => {
+                tokenClient = google.accounts.oauth2.initTokenClient({
+                    client_id: G_CLIENT_ID,
+                    scope: G_SCOPES,
+                    callback: '', // defined dynamically
+                });
+                gisInited = true;
+            };
+        }
+        
+        function handleAuthClick() {
+            if (!gapiInited || !gisInited) {
+                showToast('Google API is not ready yet. Please wait a moment.', 'info');
+                return;
+            }
+            tokenClient.callback = async (resp) => {
+                if (resp.error !== undefined) {
+                    throw (resp);
+                }
+                gAuthSection.classList.add('hidden');
+                gSheetSection.classList.remove('hidden');
+            };
+            if (gapi.client.getToken() === null) {
+                tokenClient.requestAccessToken({prompt: 'consent'});
+            } else {
+                tokenClient.requestAccessToken({prompt: ''});
+            }
+        };
+
+        async function fetchSheetData() {
+            const sheetUrl = document.getElementById('g-sheet-url').value;
+            let spreadSheetId = sheetUrl;
+            if (sheetUrl.includes('/d/')) {
+                spreadSheetId = sheetUrl.split('/d/')[1].split('/')[0];
+            }
+            const range = document.getElementById('g-sheet-range').value || 'A1:Z';
+
+            if (!spreadSheetId) {
+                showToast('Please enter a valid Google Sheet URL or ID.', 'error'); return;
+            }
+
+            try {
+                await gapi.client.init({ apiKey: G_API_KEY, discoveryDocs: ['https://sheets.googleapis.com/$discovery/rest?version=v4'] });
+                const response = await gapi.client.sheets.spreadsheets.values.get({
+                    spreadsheetId: spreadSheetId,
+                    range: range,
+                });
+                processImportedData(response.result.values, 'gsheet');
+            } catch (err) {
+                console.error("Error fetching sheet data:", err);
+                showToast('Could not fetch data. Check Sheet ID and permissions.', 'error');
+            }
+        };
+
+        // Start the application
+        main();
+    </script>
+</body>
+</html>
