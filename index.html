@@ -140,6 +140,7 @@
                             <input type="text" id="search-input" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500" placeholder="Search by name, email, or phone...">
                             <select id="sales-person-filter" class="w-full p-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"><option value="">All Sales People</option></select>
                             <div class="flex flex-wrap gap-2 justify-start md:justify-end">
+                                <button id="download-sample-btn" class="bg-gray-500 text-white px-3 py-2 rounded-md hover:bg-gray-600 transition text-xs font-semibold">Download Sample</button>
                                 <button id="import-g-sheet-btn" class="bg-green-500 text-white px-3 py-2 rounded-md hover:bg-green-600 transition text-xs font-semibold">Import Google Sheet</button>
                                 <button id="import-btn" class="bg-teal-500 text-white px-3 py-2 rounded-md hover:bg-teal-600 transition text-xs font-semibold">Import Excel</button>
                                 <button id="export-btn" class="bg-green-600 text-white px-3 py-2 rounded-md hover:bg-green-700 transition text-xs font-semibold">Export Excel</button>
@@ -213,8 +214,8 @@
     <div id="toast-container" class="fixed top-5 right-5 z-50 space-y-2"></div>
 
     <!-- Google API Scripts -->
-    <script src="https://apis.google.com/js/api.js"></script>
-    <script src="https://accounts.google.com/gsi/client"></script>
+    <script src="https://apis.google.com/js/api.js" async defer onload="gapiLoaded()"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer onload="gisLoaded()"></script>
 
     <!-- Firebase SDK Scripts -->
     <script type="module">
@@ -224,6 +225,7 @@
         import { getFirestore, collection, addDoc, serverTimestamp, onSnapshot, doc, updateDoc, query, orderBy, where, getDocs, writeBatch, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
         // --- Firebase Configuration ---
+        // IMPORTANT: Replace with your actual Firebase configuration
         const firebaseConfig = {
             apiKey: "YOUR_API_KEY",
             authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
@@ -266,6 +268,7 @@
         const gSheetFetchBtn = document.getElementById('g-sheet-fetch');
         const gAuthSection = document.getElementById('g-auth-section');
         const gSheetSection = document.getElementById('g-sheet-section');
+        const downloadSampleBtn = document.getElementById('download-sample-btn');
 
         // --- Main Function ---
         async function main() {
@@ -276,7 +279,7 @@
                  auth = getAuth(app);
                  await authenticateUser();
                  setupListeners();
-                 initializeGoogleClients(); // Initialize Google APIs
+                 // Google API initialization is handled by their scripts' onload callbacks
             } catch (e) {
                 console.error("Error initializing Firebase:", e);
                 leadsTableBody.innerHTML = `<tr><td colspan="8" class="text-center p-4 text-red-500">Could not load the dashboard. Please ensure the Firebase configuration is correct.</td></tr>`;
@@ -323,6 +326,7 @@
             gSheetCancelBtn.addEventListener('click', () => gSheetModal.classList.add('hidden'));
             gAuthBtn.addEventListener('click', handleAuthClick);
             gSheetFetchBtn.addEventListener('click', fetchSheetData);
+            downloadSampleBtn.addEventListener('click', downloadSampleFile);
 
             document.querySelectorAll('.stat-card').forEach(card => {
                 card.addEventListener('click', handleStatCardClick);
@@ -605,6 +609,35 @@
         }
 
         // --- Excel Import/Export Functions ---
+        function downloadSampleFile() {
+            const sampleData = [
+                {
+                    Name: 'John Doe',
+                    Email: 'john.doe@example.com',
+                    Phone: '1234567890',
+                    Source: 'Website',
+                    'Sales Person': 'Alex',
+                    [`${workshopNames[0]} Joined`]: 'FALSE',
+                    [`${workshopNames[1]} Joined`]: 'FALSE',
+                    [`${workshopNames[2]} Joined`]: 'FALSE'
+                },
+                {
+                    Name: 'Jane Smith',
+                    Email: 'jane.smith@example.com',
+                    Phone: '0987654321',
+                    Source: 'Referral',
+                    'Sales Person': 'Beth',
+                    [`${workshopNames[0]} Joined`]: 'TRUE',
+                    [`${workshopNames[1]} Joined`]: 'FALSE',
+                    [`${workshopNames[2]} Joined`]: 'FALSE'
+                }
+            ];
+            const ws = XLSX.utils.json_to_sheet(sampleData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Sample Leads");
+            XLSX.writeFile(wb, "leads_import_sample.xlsx");
+        }
+
         function exportToExcel() {
             if (allLeadsCache.length === 0) { showToast("No leads to export.", "info"); return; }
             const exportData = allLeadsCache.map(lead => ({
@@ -631,6 +664,7 @@
         async function processImportedData(data, type) {
             let leadsToImport;
             try {
+                // Step 1: Parse data from Excel or Google Sheet
                 if (type === 'excel') {
                     const workbook = XLSX.read(data, { type: 'array' });
                     const worksheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -643,35 +677,70 @@
                         return obj;
                     });
                 }
+
                 if (!leadsToImport || !leadsToImport.length) {
                     showToast("No data found in the source.", "error"); return;
                 }
+                
                 const userConfirmed = await showConfirmation(`You are about to import ${leadsToImport.length} leads. Do you want to continue?`);
                 if (!userConfirmed) { fileInput.value = ''; return; }
 
+                // Step 2: Create sets of existing emails and phones for quick lookup
+                const existingEmails = new Set(allLeadsCache.map(lead => lead.email).filter(Boolean));
+                const existingPhones = new Set(allLeadsCache.map(lead => lead.phone).filter(Boolean));
+
                 const batch = writeBatch(db);
                 let importedCount = 0;
+                let skippedCount = 0;
+
+                // Step 3: Iterate through leads to import, checking for duplicates
                 leadsToImport.forEach(lead => {
-                    if (lead.Name && lead.Phone) {
-                        const newLeadRef = doc(collection(db, `artifacts/${appId}/users/${userId}/leads`));
-                        const toBoolean = (value) => typeof value === 'boolean' ? value : String(value).toLowerCase() === 'true' || String(value).toLowerCase() === 'yes';
-                        batch.set(newLeadRef, {
-                            name: lead.Name, email: lead.Email || '', phone: String(lead.Phone), source: lead.Source || 'Import', salesPerson: lead['Sales Person'] || 'Unassigned',
-                            leadDate: serverTimestamp(), 
-                            workshop1_joined: toBoolean(lead[`${workshopNames[0]} Joined`]),
-                            workshop2_joined: toBoolean(lead[`${workshopNames[1]} Joined`]),
-                            workshop3_joined: toBoolean(lead[`${workshopNames[2]} Joined`])
-                        });
-                        importedCount++;
+                    const phone = lead.Phone ? String(lead.Phone).trim() : null;
+                    const email = lead.Email ? String(lead.Email).trim().toLowerCase() : null;
+
+                    if (lead.Name && phone) { // Basic validation: Name and Phone are required
+                        // Check if phone or email already exists
+                        if (existingPhones.has(phone) || (email && existingEmails.has(email))) {
+                            skippedCount++;
+                        } else {
+                            // If not a duplicate, add to batch
+                            const newLeadRef = doc(collection(db, `artifacts/${appId}/users/${userId}/leads`));
+                            const toBoolean = (value) => typeof value === 'boolean' ? value : String(value).toLowerCase() === 'true' || String(value).toLowerCase() === 'yes';
+                            batch.set(newLeadRef, {
+                                name: lead.Name,
+                                email: email || '',
+                                phone: phone,
+                                source: lead.Source || 'Import',
+                                salesPerson: lead['Sales Person'] || 'Unassigned',
+                                leadDate: serverTimestamp(), 
+                                workshop1_joined: toBoolean(lead[`${workshopNames[0]} Joined`]),
+                                workshop2_joined: toBoolean(lead[`${workshopNames[1]} Joined`]),
+                                workshop3_joined: toBoolean(lead[`${workshopNames[2]} Joined`])
+                            });
+                            importedCount++;
+                            // Add new lead's details to sets to prevent duplicates within the same file
+                            existingPhones.add(phone);
+                            if (email) existingEmails.add(email);
+                        }
                     }
                 });
-                await batch.commit();
-                showToast(`${importedCount} out of ${leadsToImport.length} leads were successfully imported.`, 'success');
+
+                // Step 4: Commit the batch and show result to user
+                if (importedCount > 0) {
+                    await batch.commit();
+                }
+                
+                let message = `${importedCount} new leads were successfully imported.`;
+                if (skippedCount > 0) {
+                    message += ` ${skippedCount} duplicates were skipped.`;
+                }
+                showToast(message, 'success');
+
             } catch (error) {
                 console.error("Error importing data:", error);
                 showToast("An error occurred during import. Check data format.", "error");
             } finally {
-                fileInput.value = '';
+                fileInput.value = ''; // Reset file input
                 gSheetModal.classList.add('hidden');
             }
         }
@@ -695,12 +764,25 @@
             msgEl.textContent = message;
             modal.classList.remove('hidden');
             return new Promise((resolve) => {
-                confirmBtn.onclick = () => { modal.classList.add('hidden'); resolve(true); };
-                cancelBtn.onclick = () => { modal.classList.add('hidden'); resolve(false); };
+                const confirmHandler = () => {
+                    modal.classList.add('hidden');
+                    resolve(true);
+                    confirmBtn.removeEventListener('click', confirmHandler);
+                    cancelBtn.removeEventListener('click', cancelHandler);
+                };
+                const cancelHandler = () => {
+                    modal.classList.add('hidden');
+                    resolve(false);
+                    confirmBtn.removeEventListener('click', confirmHandler);
+                    cancelBtn.removeEventListener('click', cancelHandler);
+                };
+                confirmBtn.addEventListener('click', confirmHandler);
+                cancelBtn.addEventListener('click', cancelHandler);
             });
         }
         
         // --- Google Sheets API Integration ---
+        // IMPORTANT: Replace with your actual Google Cloud project credentials
         const G_API_KEY = 'YOUR_GOOGLE_API_KEY';
         const G_CLIENT_ID = 'YOUR_GOOGLE_CLIENT_ID.apps.googleusercontent.com';
         const G_SCOPES = 'https://www.googleapis.com/auth/spreadsheets.readonly';
@@ -709,17 +791,15 @@
         let gisInited = false;
         let tokenClient;
 
-        function initializeGoogleClients() {
-            window.gapiLoaded = () => gapi.load('client', () => gapiInited = true);
-            window.gisLoaded = () => {
-                tokenClient = google.accounts.oauth2.initTokenClient({
-                    client_id: G_CLIENT_ID,
-                    scope: G_SCOPES,
-                    callback: '', // defined dynamically
-                });
-                gisInited = true;
-            };
-        }
+        window.gapiLoaded = () => gapi.load('client', () => gapiInited = true);
+        window.gisLoaded = () => {
+            tokenClient = google.accounts.oauth2.initTokenClient({
+                client_id: G_CLIENT_ID,
+                scope: G_SCOPES,
+                callback: '', // defined dynamically
+            });
+            gisInited = true;
+        };
         
         function handleAuthClick() {
             if (!gapiInited || !gisInited) {
@@ -770,3 +850,4 @@
     </script>
 </body>
 </html>
+
